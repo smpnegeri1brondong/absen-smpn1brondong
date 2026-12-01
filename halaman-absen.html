@@ -887,34 +887,40 @@ window._tampilPos=(p, sumber)=>{
 window._updateGpsBackground=async (tampilkan)=>{
   if(gpsSedangCari) return; gpsSedangCari=true;
   try{
-    // Langkah 1: WiFi/tower dulu - cepet ketemu kayak Google Maps
+    // UTAMAKAN SATELIT: WiFi/tower di sekolah ini ngaco ke Brengkok (tower 1.4 KM), jadi jangan ditampilin kalau akurasinya jelek
     try{
-      const p1=await window._gpsOnce({enableHighAccuracy:false, timeout:10000, maximumAge:0});
-      if(tampilkan) window._tampilPos(p1,'WiFi/sinyal');
-      else { lastPos=p1; lastGpsAcc=p1.coords.accuracy||9999; lastGpsAt=Date.now(); lastDistance=hitungJarak(p1.coords.latitude,p1.coords.longitude,CURRENT_LAT,CURRENT_LNG); }
-      // Langkah 2: satelit nyusul - kalau dapat yg lebih akurat, pakai yg itu
-      try{
-        const p2=await window._gpsOnce({enableHighAccuracy:true, timeout:10000, maximumAge:0});
-        if((p2.coords.accuracy||9999) < (p1.coords.accuracy||9999)){
-          if(tampilkan) window._tampilPos(p2,'GPS satelit');
-          else { lastPos=p2; lastGpsAcc=p2.coords.accuracy||9999; lastGpsAt=Date.now(); lastDistance=hitungJarak(p2.coords.latitude,p2.coords.longitude,CURRENT_LAT,CURRENT_LNG); }
-        }
-      }catch(e2){}
-      gpsSedangCari=false; return true;
-    }catch(e1){
-      // Kalau WiFi gagal, coba satelit langsung
-      try{
-        const p2=await window._gpsOnce({enableHighAccuracy:true, timeout:12000, maximumAge:0});
+      const p2=await window._gpsOnce({enableHighAccuracy:true, timeout:30000, maximumAge:0});
+      const acc2=p2.coords.accuracy||9999;
+      if(acc2 <= 100){
         if(tampilkan) window._tampilPos(p2,'GPS satelit');
-        else { lastPos=p2; lastGpsAcc=p2.coords.accuracy||9999; lastGpsAt=Date.now(); lastDistance=hitungJarak(p2.coords.latitude,p2.coords.longitude,CURRENT_LAT,CURRENT_LNG); }
+        else { lastPos=p2; lastGpsAcc=acc2; lastGpsAt=Date.now(); lastDistance=hitungJarak(p2.coords.latitude,p2.coords.longitude,CURRENT_LAT,CURRENT_LNG); }
         gpsSedangCari=false; return true;
-      }catch(e2){ gpsSedangCari=false; throw e2; }
+      }
+      // Satelit ketemu tapi akurasi jelek (>100m) -> simpan dulu, tapi coba WiFi siapa tau lebih bagus
+      if(tampilkan) window._tampilPos(p2,'GPS satelit (belum akurat, akurasi '+Math.round(acc2)+' m)');
+      else { lastPos=p2; lastGpsAcc=acc2; lastGpsAt=Date.now(); lastDistance=hitungJarak(p2.coords.latitude,p2.coords.longitude,CURRENT_LAT,CURRENT_LNG); }
+    }catch(eSat){
+      // Satelit gagal/timeout -> baru coba WiFi/tower sebagai cadangan, tapi JANGAN ditampilin kalau akurasinya >200m (pasti lompat ke tower Brengkok)
+      try{
+        const p1=await window._gpsOnce({enableHighAccuracy:false, timeout:10000, maximumAge:0});
+        const acc1=p1.coords.accuracy||9999;
+        if(acc1 <= 200){
+          if(tampilkan) window._tampilPos(p1,'WiFi/sinyal');
+          else { lastPos=p1; lastGpsAcc=acc1; lastGpsAt=Date.now(); lastDistance=hitungJarak(p1.coords.latitude,p1.coords.longitude,CURRENT_LAT,CURRENT_LNG); }
+          gpsSedangCari=false; return true;
+        }
+        // WiFi akurasi jelek -> jangan timpa, biarkan status "menunggu satelit"
+        const s=document.getElementById('statusLokasi'); if(s&&tampilkan) s.textContent='GPS satelit belum ngunci (lokasi WiFi/tower diabaikan, akurasi '+Math.round(acc1)+' m - ke dekat jendela / luar ruangan bentar)';
+        const tt=document.getElementById('locText'); if(tt&&tampilkan) tt.textContent='Menunggu GPS satelit... (WiFi/tower diabaikan karena lompat ke Brengkok)';
+        gpsSedangCari=false; throw new Error('GPS satelit belum ngunci, lokasi tower diabaikan');
+      }catch(eWifi){ gpsSedangCari=false; throw eWifi; }
     }
   }catch(e){ gpsSedangCari=false; throw e; }
+  gpsSedangCari=false; return true;
 };
 window.cekLokasi=async ()=>{
   const t=document.getElementById('locText'), b=document.getElementById('radiusBadge'), s=document.getElementById('statusLokasi');
-  if(s) s.textContent='Mencari GPS... (WiFi/sinyal dulu)';
+  if(s) s.textContent='Mencari GPS satelit... (WiFi/tower diabaikan biar gak lompat ke Brengkok)';
   if(t) t.textContent='Mencari GPS...';
   try{ await window._updateGpsBackground(true); }
   catch(e){
