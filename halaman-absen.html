@@ -884,37 +884,37 @@ window._tampilPos=(p, sumber)=>{
   const c2=document.getElementById('c2'); if(c2) c2.innerHTML=jarakText+' <div>'+(d<=RADIUS?'✅':'❌')+'</div>';
   return d;
 };
-window._tungguSatelitAkurat=(detik)=>{
-  return new Promise((res,rej)=>{
-    if(!navigator.geolocation) return rej(new Error('Geolocation tidak tersedia'));
-    let done=false;
-    const id=navigator.geolocation.watchPosition((p)=>{
-      const acc=p.coords.accuracy||9999;
-      if(acc<=100 && !done){ done=true; try{navigator.geolocation.clearWatch(id);}catch(e){} res(p); }
-    }, (e)=>{}, {enableHighAccuracy:true, timeout:detik*1000, maximumAge:0});
-    setTimeout(()=>{ if(!done){ done=true; try{navigator.geolocation.clearWatch(id);}catch(e){} rej(new Error('Satelit belum ngunci setelah '+detik+' detik')); } }, detik*1000+1000);
-  });
-};
 window._updateGpsBackground=async (tampilkan)=>{
   if(gpsSedangCari) return; gpsSedangCari=true;
-  const s=document.getElementById('statusLokasi'), tt=document.getElementById('locText');
   try{
-    if(tampilkan && s) s.textContent='Mencari GPS satelit... (nunggu akurasi < 100 m, lokasi tower 2000 m diabaikan)';
-    if(tampilkan && tt) tt.textContent='Menunggu GPS satelit ngunci... jangan pindah-pindah dulu, ke dekat jendela / luar ruangan';
-    const p=await window._tungguSatelitAkurat(45);
-    if(tampilkan) window._tampilPos(p,'GPS satelit');
-    else { lastPos=p; lastGpsAcc=p.coords.accuracy||9999; lastGpsAt=Date.now(); lastDistance=hitungJarak(p.coords.latitude,p.coords.longitude,CURRENT_LAT,CURRENT_LNG); }
-    gpsSedangCari=false; return true;
-  }catch(e){
-    gpsSedangCari=false;
-    if(tampilkan && s) s.textContent='GPS satelit belum ngunci - ke dekat jendela / luar ruangan, layar jangan dimatiin, lalu pencet Cek Lokasi lagi';
-    if(tampilkan && tt) tt.textContent='Menunggu GPS satelit... (lokasi tower Brengkok 1.4 KM diabaikan karena akurasi 2000 m)';
-    throw e;
-  }
+    // Langkah 1: WiFi/tower dulu - cepet ketemu kayak Google Maps
+    try{
+      const p1=await window._gpsOnce({enableHighAccuracy:false, timeout:10000, maximumAge:0});
+      if(tampilkan) window._tampilPos(p1,'WiFi/sinyal');
+      else { lastPos=p1; lastGpsAcc=p1.coords.accuracy||9999; lastGpsAt=Date.now(); lastDistance=hitungJarak(p1.coords.latitude,p1.coords.longitude,CURRENT_LAT,CURRENT_LNG); }
+      // Langkah 2: satelit nyusul - kalau dapat yg lebih akurat, pakai yg itu
+      try{
+        const p2=await window._gpsOnce({enableHighAccuracy:true, timeout:10000, maximumAge:0});
+        if((p2.coords.accuracy||9999) < (p1.coords.accuracy||9999)){
+          if(tampilkan) window._tampilPos(p2,'GPS satelit');
+          else { lastPos=p2; lastGpsAcc=p2.coords.accuracy||9999; lastGpsAt=Date.now(); lastDistance=hitungJarak(p2.coords.latitude,p2.coords.longitude,CURRENT_LAT,CURRENT_LNG); }
+        }
+      }catch(e2){}
+      gpsSedangCari=false; return true;
+    }catch(e1){
+      // Kalau WiFi gagal, coba satelit langsung
+      try{
+        const p2=await window._gpsOnce({enableHighAccuracy:true, timeout:12000, maximumAge:0});
+        if(tampilkan) window._tampilPos(p2,'GPS satelit');
+        else { lastPos=p2; lastGpsAcc=p2.coords.accuracy||9999; lastGpsAt=Date.now(); lastDistance=hitungJarak(p2.coords.latitude,p2.coords.longitude,CURRENT_LAT,CURRENT_LNG); }
+        gpsSedangCari=false; return true;
+      }catch(e2){ gpsSedangCari=false; throw e2; }
+    }
+  }catch(e){ gpsSedangCari=false; throw e; }
 };
 window.cekLokasi=async ()=>{
   const t=document.getElementById('locText'), b=document.getElementById('radiusBadge'), s=document.getElementById('statusLokasi');
-  if(s) s.textContent='Mencari GPS satelit... (tower diabaikan)';
+  if(s) s.textContent='Mencari GPS... (WiFi/sinyal dulu)';
   if(t) t.textContent='Mencari GPS...';
   try{ await window._updateGpsBackground(true); }
   catch(e){
