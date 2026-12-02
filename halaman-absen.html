@@ -658,7 +658,7 @@ function clampR(v){ let n=parseInt(v); if(isNaN(n)) return DEF_R; if(n<MIN_R) re
 
 // RADIUS already defined above
 let map, markerUser, circle, roadLayer, satLayer, MODE_MINI=localStorage.getItem('MAP_MODE')||'peta';
-let currentGuru=null, lastDistance=9999, lastPos=null, lastGpsAcc=9999, lastGpsAt=0, gpsAutoTimer=null, gpsSedangCari=false, html5QrCode=null, qrScanned=false, qrValue=null, schoolMarker, lineToDevice;
+let currentGuru=null, lastDistance=9999, lastPos=null, html5QrCode=null, qrScanned=false, qrValue=null, schoolMarker, lineToDevice;
 let isProcessing=false;
 
 
@@ -863,92 +863,24 @@ window.showCustomAlert=(title, msg)=>{
 };
 window.closeCustomAlert=()=>{ document.getElementById('customAlert').classList.remove('show'); };
 
-// === GPS ALA GOOGLE MAPS: WiFi/tower dulu biar cepet ketemu, satelit nyusul buat ngunci akurat ===
-window._gpsOnce=(opts)=>new Promise((res,rej)=>{ try{ navigator.geolocation.getCurrentPosition(res,rej,opts); }catch(e){ rej(e); } });
-window._tampilPos=(p, sumber)=>{
-  lastPos=p; lastGpsAcc=p.coords.accuracy||9999; lastGpsAt=Date.now();
-  const d=hitungJarak(p.coords.latitude,p.coords.longitude,CURRENT_LAT,CURRENT_LNG); lastDistance=d;
+window.cekLokasi=()=>{
   const t=document.getElementById('locText'), b=document.getElementById('radiusBadge'), s=document.getElementById('statusLokasi');
-  if(s) s.textContent='Lokasi Terdeteksi ('+sumber+')';
-  const jarakText=formatJarak(d);
-  if(t) t.innerHTML=jarakText+' dari sekolah ('+PLUS+')';
-  if(b){ b.textContent=d<=RADIUS?('Di Dalam '+RADIUS+'m ✅'):('Di Luar '+jarakText+' ❌'); b.className=d<=RADIUS?'badge-valid':'badge-invalid'; }
-  try{
+  s.textContent='Mencari GPS...'; t.textContent='Mencari GPS...';
+  navigator.geolocation.getCurrentPosition(p=>{
+    lastPos=p; const d=hitungJarak(p.coords.latitude,p.coords.longitude,CURRENT_LAT,CURRENT_LNG); lastDistance=d;
+    s.textContent='Lokasi Terdeteksi'; const jarakText=formatJarak(d);
+    t.innerHTML=`${jarakText} dari sekolah (${PLUS})`; b.textContent=d<=RADIUS?`Di Dalam ${RADIUS}m ✅`:`Di Luar ${jarakText} ❌`; b.className=d<=RADIUS?'badge-valid':'badge-invalid';
     if(markerUser&&map) map.removeLayer(markerUser);
     if(lineToDevice&&map) map.removeLayer(lineToDevice);
     const ic=L.divIcon({html:'<div style="width:18px;height:18px;background:#2563eb;border:3px solid white;border-radius:50%"></div>',iconSize:[18,18],className:''});
     markerUser=L.marker([p.coords.latitude,p.coords.longitude],{icon:ic}).addTo(map);
     lineToDevice=L.polyline([[CURRENT_LAT,CURRENT_LNG],[p.coords.latitude,p.coords.longitude]],{color:d<=RADIUS?'#16a34a':'#ef4444',weight:2,dashArray:'6 6'}).addTo(map);
     const g=L.featureGroup([circle,markerUser,schoolMarker]); map.fitBounds(g.getBounds().pad(0.4));
-  }catch(e){}
-  const c2=document.getElementById('c2'); if(c2) c2.innerHTML=jarakText+' <div>'+(d<=RADIUS?'✅':'❌')+'</div>';
-  return d;
+    document.getElementById('c2').innerHTML=`${jarakText} <div>${d<=RADIUS?'✅':'❌'}</div>`;
+  }, e=>{ t.textContent='GPS gagal: '+e.message; }, {enableHighAccuracy:true, timeout:15000});
 };
-window._updateGpsBackground=async (tampilkan)=>{
-  if(gpsSedangCari) return; gpsSedangCari=true;
-  try{
-    // Langkah 1: WiFi/tower dulu - cepet ketemu kayak Google Maps
-    try{
-      const p1=await window._gpsOnce({enableHighAccuracy:false, timeout:10000, maximumAge:0});
-      if(tampilkan) window._tampilPos(p1,'WiFi/sinyal');
-      else { lastPos=p1; lastGpsAcc=p1.coords.accuracy||9999; lastGpsAt=Date.now(); lastDistance=hitungJarak(p1.coords.latitude,p1.coords.longitude,CURRENT_LAT,CURRENT_LNG); }
-      // Langkah 2: satelit nyusul - kalau dapat yg lebih akurat, pakai yg itu
-      try{
-        const p2=await window._gpsOnce({enableHighAccuracy:true, timeout:10000, maximumAge:0});
-        if((p2.coords.accuracy||9999) < (p1.coords.accuracy||9999)){
-          if(tampilkan) window._tampilPos(p2,'GPS satelit');
-          else { lastPos=p2; lastGpsAcc=p2.coords.accuracy||9999; lastGpsAt=Date.now(); lastDistance=hitungJarak(p2.coords.latitude,p2.coords.longitude,CURRENT_LAT,CURRENT_LNG); }
-        }
-      }catch(e2){}
-      gpsSedangCari=false; return true;
-    }catch(e1){
-      // Kalau WiFi gagal, coba satelit langsung
-      try{
-        const p2=await window._gpsOnce({enableHighAccuracy:true, timeout:12000, maximumAge:0});
-        if(tampilkan) window._tampilPos(p2,'GPS satelit');
-        else { lastPos=p2; lastGpsAcc=p2.coords.accuracy||9999; lastGpsAt=Date.now(); lastDistance=hitungJarak(p2.coords.latitude,p2.coords.longitude,CURRENT_LAT,CURRENT_LNG); }
-        gpsSedangCari=false; return true;
-      }catch(e2){ gpsSedangCari=false; throw e2; }
-    }
-  }catch(e){ gpsSedangCari=false; throw e; }
-};
-window.cekLokasi=async ()=>{
-  const t=document.getElementById('locText'), b=document.getElementById('radiusBadge'), s=document.getElementById('statusLokasi');
-  if(s) s.textContent='Mencari GPS... (WiFi/sinyal dulu)';
-  if(t) t.textContent='Mencari GPS...';
-  try{ await window._updateGpsBackground(true); }
-  catch(e){
-    if(t) t.textContent='GPS gagal: '+(e&&e.message?e.message:'coba lagi');
-    if(s) s.textContent='GPS belum ketemu - coba pencet Cek Lokasi lagi / ke dekat jendela';
-  }
-};
-window.mulaiGpsOtomatis=()=>{
-  if(gpsAutoTimer) return;
-  window._updateGpsBackground(false).catch(()=>{});
-  gpsAutoTimer=setInterval(()=>{ window._updateGpsBackground(false).catch(()=>{}); }, 15000);
-};
-// Jalan otomatis 1 detik setelah halaman dibuka (gak perlu buka tab Radius)
-setTimeout(()=>{ try{ window.mulaiGpsOtomatis(); }catch(e){} }, 1000);
 
 window.startCamera=async()=>{
-  // === GATE GPS OPSI A (ketat): blok Scan kalau GPS belum ketemu / di luar radius ===
-  try{
-    const fresh = lastPos && (Date.now()-lastGpsAt < 60000);
-    if(!lastPos || !fresh){
-      try{ await window._updateGpsBackground(true); }catch(e){}
-    }
-    if(!lastPos){
-      if(typeof showCustomAlert==='function') showCustomAlert('GPS BELUM KETEMU', '<div style="text-align:left">GPS belum ketemu.<br><br>Nyalahin GPS + WiFi, lalu pencet <b>Cek Lokasi</b> di tab Radius dulu, atau pencet <b>Coba Lagi</b>.<br><br><button onclick="closeCustomAlert();cekLokasi()" style="margin-top:10px;padding:10px 16px;border-radius:999px;border:0;background:#2563eb;color:#fff;font-weight:800">🔄 Coba Lagi</button></div>');
-      else alert('GPS belum ketemu. Cek Lokasi dulu di tab Radius.');
-      return;
-    }
-    if(lastDistance > RADIUS){
-      const jt = (typeof formatJarak==='function') ? formatJarak(lastDistance) : Math.round(lastDistance)+' m';
-      if(typeof showCustomAlert==='function') showCustomAlert('BELUM MASUK RADIUS', '<div style="text-align:left">Kamu masih <b>'+jt+'</b> dari sekolah (radius '+RADIUS+' m).<br><br>Mendekat dulu ke sekolah, lalu pencet <b>Coba Lagi</b>.<br><br><button onclick="closeCustomAlert();cekLokasi()" style="margin-top:10px;padding:10px 16px;border-radius:999px;border:0;background:#2563eb;color:#fff;font-weight:800">🔄 Coba Lagi</button></div>');
-      else alert('Belum masuk radius: '+jt);
-      return;
-    }
-  }catch(e){}
   const el=document.getElementById('qrResult'); el.style.display='block'; el.textContent='Meminta izin kamera...'; el.style.background='#fffbeb';
   try{
     if(!html5QrCode) html5QrCode=new Html5Qrcode("reader");
