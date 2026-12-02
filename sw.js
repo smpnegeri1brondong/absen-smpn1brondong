@@ -1,5 +1,5 @@
 importScripts('firebase-messaging-sw.js');
-const CACHE_NAME = 'sneb-in-v13-FORCE-LOGO-V3';
+const CACHE_NAME = 'sneb-in-v14-GPS-MAPS';
 const urlsToCache = [
   './',
   './index.html',
@@ -10,7 +10,7 @@ const urlsToCache = [
   './manifest.json'
 ];
 self.addEventListener('install', e=>{
-  console.log('[SW v13] Installing - LOGO V3');
+  console.log('[SW v14] Installing - GPS MAPS');
   e.waitUntil(caches.open(CACHE_NAME).then(c=>c.addAll(urlsToCache.map(url=>new Request(url, {cache: 'reload'}))).catch(()=>Promise.allSettled(urlsToCache.map(u=>c.add(new Request(u, {cache: 'reload'})))))));
   self.skipWaiting();
 });
